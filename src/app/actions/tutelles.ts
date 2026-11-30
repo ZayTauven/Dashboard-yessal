@@ -73,6 +73,60 @@ export async function addTutelle(formData: FormData) {
   }
 }
 
+/** Corrige le nom ou le lien de parenté d'une fiche.
+ *
+ *  Sans risque pour le registre : chaque Jëf garde le nom figé au moment du
+ *  paiement (`Donation.beneficiary_label`), corriger la fiche ne le réécrit pas.
+ */
+export async function updateTutelle(id: number, formData: FormData) {
+  const firstName = String(formData.get("firstName") ?? "").trim();
+  const lastName = String(formData.get("lastName") ?? "").trim();
+  const relation = String(formData.get("relation") ?? "").trim();
+
+  if (!Number.isInteger(id) || id <= 0) return { error: "Cette fiche est introuvable." };
+  if (!firstName || !lastName || !relation) {
+    return { error: "Veuillez remplir tous les champs." };
+  }
+
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/tutelles/${id}/`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...(await getAuthHeader()) },
+      body: JSON.stringify({ first_name: firstName, last_name: lastName, relation }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      return { error: messageForErrors(data, "La fiche n'a pas pu être corrigée.") };
+    }
+    revalidatePath("/dashboard/tutelles");
+    return { success: true as const };
+  } catch (err) {
+    console.error(err);
+    return { error: "Erreur de connexion au serveur." };
+  }
+}
+
+/** Retire un proche de la liste. Django ARCHIVE la fiche, il ne l'efface pas :
+ *  les Jëfs faits en son nom restent au registre, à son nom. */
+export async function retirerTutelle(id: number): Promise<{ success?: true; error?: string }> {
+  if (!Number.isInteger(id) || id <= 0) return { error: "Cette fiche est introuvable." };
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/tutelles/${id}/`, {
+      method: "DELETE",
+      headers: { ...(await getAuthHeader()) },
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      return { error: messageForErrors(data, "Le proche n'a pas pu être retiré.") };
+    }
+    revalidatePath("/dashboard/tutelles");
+    return { success: true };
+  } catch (err) {
+    console.error(err);
+    return { error: "Erreur de connexion au serveur." };
+  }
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
  * Le rattachement d'une fiche au compte du proche
  * ═══════════════════════════════════════════════════════════════════════════

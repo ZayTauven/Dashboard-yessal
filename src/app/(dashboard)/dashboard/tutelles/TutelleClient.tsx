@@ -30,12 +30,17 @@
  *   · le PROCHE voit « Ceux qui vous portent » : il accepte, refuse, ou se
  *     détache. Accepter fait apparaître tous les Jëfs faits en son nom, ceux
  *     d'avant le lien compris : rien n'est copié, l'historique se calcule.
+ *
+ * ── Corriger et retirer une fiche (2026-11-30) ──────────────────────────────
+ * Le mobile le permettait, pas le web. Corriger ne touche pas le registre (le
+ * nom est figé sur chaque Jëf) ; retirer ARCHIVE la fiche côté Django — les
+ * Jëfs faits en son nom restent, et un lien déjà accepté aussi.
  */
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { HeartHandshake, Link2, Phone, Plus } from "lucide-react";
+import { HeartHandshake, Link2, Pencil, Phone, Plus, UserMinus } from "lucide-react";
 import {
   accepterRattachement,
   addTutelle,
@@ -44,11 +49,14 @@ import {
   detacherTutelle,
   rattacherTutelle,
   refuserRattachement,
+  retirerTutelle,
+  updateTutelle,
   type TutellePortee,
 } from "@/app/actions/tutelles";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Avatar } from "@/components/vireo/Avatar";
 import { useConfirm } from "@/components/vireo/ConfirmDialog";
+import { Menu } from "@/components/vireo/Menu";
 import { Modal } from "@/components/vireo/Modal";
 
 export interface Tutelle {
@@ -88,8 +96,22 @@ export function TutelleClient({
   const router = useRouter();
   const { ask, dialog } = useConfirm();
   const [isOpen, setIsOpen] = useState(false);
+  /* La fiche qu'on corrige — `null` : la même modale sert à l'ajout. */
+  const [editing, setEditing] = useState<Tutelle | null>(null);
   const [isPending, startTransition] = useTransition();
   const [errorMsg, setErrorMsg] = useState("");
+
+  const ouvrirAjout = () => {
+    setEditing(null);
+    setErrorMsg("");
+    setIsOpen(true);
+  };
+
+  const ouvrirCorrection = (t: Tutelle) => {
+    setEditing(t);
+    setErrorMsg("");
+    setIsOpen(true);
+  };
 
   /* La fiche dont on demande le rattachement — `null` : modale fermée. */
   const [linking, setLinking] = useState<Tutelle | null>(null);
@@ -148,14 +170,16 @@ export function TutelleClient({
     [initialTutelles],
   );
 
-  const handleAdd = (formData: FormData) => {
+  const handleSave = (formData: FormData) => {
     setErrorMsg("");
+    const fiche = editing;
     startTransition(async () => {
-      const res = await addTutelle(formData);
+      const res = fiche ? await updateTutelle(fiche.id, formData) : await addTutelle(formData);
       if (res.error) {
         setErrorMsg(res.error);
         return;
       }
+      if (fiche) toast.success("Fiche corrigée.");
       setIsOpen(false);
       /* Sans ce rafraîchissement, la liste rendue côté serveur reste celle
          d'avant l'ajout. */
@@ -285,10 +309,7 @@ export function TutelleClient({
           <button
             type="button"
             className="ax-btn ax-btn--primary"
-            onClick={() => {
-              setErrorMsg("");
-              setIsOpen(true);
-            }}
+            onClick={ouvrirAjout}
           >
             <Plus className="ax-btn__icon" size={16} aria-hidden="true" />
             <span className="ax-btn__label">Ajouter un proche</span>
@@ -305,7 +326,7 @@ export function TutelleClient({
                 <button
                   type="button"
                   className="ax-btn ax-btn--primary"
-                  onClick={() => setIsOpen(true)}
+                  onClick={ouvrirAjout}
                 >
                   <Plus className="ax-btn__icon" size={16} aria-hidden="true" />
                   <span className="ax-btn__label">Ajouter un proche</span>
@@ -409,6 +430,39 @@ export function TutelleClient({
                     </span>
                   )}
                 </span>
+
+                {/* Toujours visible : le survol n'existe pas au doigt. */}
+                <Menu
+                  label={`Actions pour ${fullName(t)}`}
+                  items={[
+                    {
+                      label: "Corriger la fiche",
+                      icon: Pencil,
+                      onSelect: () => ouvrirCorrection(t),
+                    },
+                    {
+                      label: "Retirer ce proche",
+                      icon: UserMinus,
+                      danger: true,
+                      separatorBefore: true,
+                      disabled: busy !== null,
+                      onSelect: () =>
+                        ask({
+                          title: `Retirer ${fullName(t)} ?`,
+                          description:
+                            t.link_status === "linked"
+                              ? "Vous ne pourrez plus contribuer en son nom. Les Jëfs déjà faits restent à votre registre, à son nom, et ce proche les voit toujours."
+                              : "Vous ne pourrez plus contribuer en son nom. Les Jëfs déjà faits pour cette personne restent à votre registre.",
+                          confirmLabel: "Retirer",
+                          onConfirm: confirmer(
+                            `retirer-${t.id}`,
+                            () => retirerTutelle(t.id),
+                            `${fullName(t)} est retiré de vos tutelles.`,
+                          ),
+                        }),
+                    },
+                  ]}
+                />
               </li>
             ))}
           </ul>
@@ -418,11 +472,17 @@ export function TutelleClient({
       <Modal
         open={isOpen}
         onOpenChange={setIsOpen}
-        title="Nouveau proche"
-        description="Vous pourrez ensuite payer des Jëfs en son nom."
+        title={editing ? `Corriger la fiche de ${fullName(editing)}` : "Nouveau proche"}
+        description={
+          editing
+            ? "Les Jëfs déjà faits gardent le nom inscrit au moment du paiement."
+            : "Vous pourrez ensuite payer des Jëfs en son nom."
+        }
         size="sm"
       >
-        <form action={handleAdd} className="flex flex-col gap-4">
+        {/* `key` : passer d'une fiche à l'autre remonte le formulaire avec ses
+            valeurs de départ, sans effet qui recopie un état dans un autre. */}
+        <form key={editing?.id ?? "nouveau"} action={handleSave} className="flex flex-col gap-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="ax-field">
               <label className="ax-field__label" htmlFor="firstName">
@@ -433,6 +493,7 @@ export function TutelleClient({
                 id="firstName"
                 name="firstName"
                 className="ax-input"
+                defaultValue={editing?.first_name ?? ""}
                 required
               />
             </div>
@@ -445,6 +506,7 @@ export function TutelleClient({
                 id="lastName"
                 name="lastName"
                 className="ax-input"
+                defaultValue={editing?.last_name ?? ""}
                 required
               />
             </div>
@@ -460,6 +522,7 @@ export function TutelleClient({
               name="relation"
               className="ax-input"
               placeholder="Fils, Fille, Épouse…"
+              defaultValue={editing?.relation ?? ""}
               required
             />
           </div>
@@ -476,7 +539,7 @@ export function TutelleClient({
             disabled={isPending}
           >
             <span className="ax-btn__label">
-              {isPending ? "Enregistrement…" : "Enregistrer"}
+              {isPending ? "Enregistrement…" : editing ? "Enregistrer la correction" : "Enregistrer"}
             </span>
           </button>
         </form>

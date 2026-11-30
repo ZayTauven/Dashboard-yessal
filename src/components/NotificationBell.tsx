@@ -1,7 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Bell } from "lucide-react";
+import { cibleNotification } from "@/lib/notifications";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -28,10 +31,12 @@ export function NotificationBell({
 }: {
   items: NotificationDto[];
 }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
   const unreadCount = items.filter((item) => !item.is_read).length;
 
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
@@ -65,6 +70,15 @@ export function NotificationBell({
                 onClick={() => {
                   if (!notification.is_read) {
                     void markNotificationRead(notification.id, true);
+                  }
+                  /* Même cible que sur le mobile : une demande de rattachement
+                     ouvre « Mes tutelles », un Jëf ouvre son reçu. */
+                  const cible = cibleNotification(notification.url);
+                  if (cible) {
+                    /* Les lignes sont de simples boutons, pas des entrées de
+                       menu : l'aperçu ne se refermerait pas tout seul. */
+                    setOpen(false);
+                    router.push(cible);
                   }
                 }}
                 className="w-full px-3 py-2.5 border-b last:border-0 text-left"

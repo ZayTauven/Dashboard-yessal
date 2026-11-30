@@ -26,13 +26,19 @@
  *     une notification déjà lue ne faisait rien tout en affichant un curseur
  *     de pointeur.
  *
+ *   · Une notification ne menait nulle part, alors que Django range sa cible
+ *     dans `url` et que le mobile la suivait (2026-11-30). Avec une cible, la
+ *     ligne est un lien ; l'ouvrir la marque lue.
+ *
  *   · La pastille de non-lu était en `animate-pulse`. Une alerte n'a pas
  *     besoin de clignoter pour se signaler, et le clignotement continu est
  *     précisément ce que `prefers-reduced-motion` demande d'éviter.
  */
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { Bell, CheckCircle, Undo2 } from "lucide-react";
+import { cibleNotification } from "@/lib/notifications";
 import {
   markAllNotificationsRead,
   markNotificationRead,
@@ -273,24 +279,12 @@ export function NotificationsClient({
 
               <ul className="ax-list">
                 {items.map((n) => {
-                  /* Seules les non lues réagissent au clic : une notification
-                     déjà lue n'a plus d'action associée. */
-                  const Row = n.is_read ? "div" : "button";
-
-                  return (
-                    <li key={n.id}>
-                      <Row
-                        {...(n.is_read
-                          ? {}
-                          : {
-                              type: "button" as const,
-                              onClick: () => markRead(n.id),
-                              "aria-label": `Marquer « ${n.title} » comme lue`,
-                            })}
-                        className={`ax-list__row w-full text-start ${
-                          n.is_read ? "opacity-70" : ""
-                        }`}
-                      >
+                  const cible = cibleNotification(n.url);
+                  const classe = `ax-list__row w-full text-start ${
+                    n.is_read ? "opacity-70" : ""
+                  }`;
+                  const contenu = (
+                    <>
                         <span
                           className={`ax-list__leading ax-avatar ax-avatar--sm ${
                             n.is_read ? "" : "ax-kpi__icon--c1"
@@ -316,7 +310,37 @@ export function NotificationsClient({
                             />
                           )}
                         </span>
-                      </Row>
+                    </>
+                  );
+
+                  /* Une notification qui mène quelque part est un vrai lien —
+                     lue ou non, elle y mène toujours ; l'ouvrir la marque lue.
+                     Sans cible, seules les non lues réagissent : le clic ne
+                     fait alors que les marquer. */
+                  return (
+                    <li key={n.id}>
+                      {cible ? (
+                        <Link
+                          href={cible}
+                          className={classe}
+                          onClick={() => {
+                            if (!n.is_read) markRead(n.id);
+                          }}
+                        >
+                          {contenu}
+                        </Link>
+                      ) : n.is_read ? (
+                        <div className={classe}>{contenu}</div>
+                      ) : (
+                        <button
+                          type="button"
+                          className={classe}
+                          onClick={() => markRead(n.id)}
+                          aria-label={`Marquer « ${n.title} » comme lue`}
+                        >
+                          {contenu}
+                        </button>
+                      )}
                     </li>
                   );
                 })}

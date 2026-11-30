@@ -17,6 +17,9 @@ export type NotificationDto = {
   message: string;
   is_read: boolean;
   created_at: string;
+  /** Où mène la notification (`/dashboard/tutelles`…), vide si nulle part.
+   *  Toujours passer par `cibleNotification()` avant d'en faire un lien. */
+  url?: string | null;
 };
 
 function normalizeNotificationList(raw: unknown): NotificationDto[] {
