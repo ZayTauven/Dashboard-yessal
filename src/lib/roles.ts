@@ -31,7 +31,6 @@ export const ROLE_LABEL: Record<string, string> = {
   member: "Talubé",
   collector: "Collecteur",
   chef_daara: "Coordinateur du Daara",
-  tutelle: "Tutelle",
   admin: "Administrateur",
   guide: "Sangue Bi",
 };
@@ -61,7 +60,6 @@ export const ROLE_OPTIONS = [
   { value: "member", label: ROLE_LABEL.member },
   { value: "collector", label: ROLE_LABEL.collector },
   { value: "chef_daara", label: ROLE_LABEL.chef_daara },
-  { value: "tutelle", label: ROLE_LABEL.tutelle },
   { value: "admin", label: ROLE_LABEL.admin },
   { value: "guide", label: ROLE_LABEL.guide },
 ] as const;

@@ -13,7 +13,7 @@ export default async function CampaignsPage() {
   const isAdmin = role === "admin";
   /* Le talubé et la tutelle ne voient que les Ndiguels ouverts : le serveur
      ne leur envoie plus les Ndiguels terminés, l'onglet resterait vide. */
-  const hideCompleted = role === "member" || role === "tutelle";
+  const hideCompleted = role === "member";
 
   return (
     <div className="flex flex-col gap-6">

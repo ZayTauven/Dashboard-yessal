@@ -50,6 +50,9 @@ type DonationRow = {
   campaign?: number;
   campaign_name?: string;
   beneficiary_name?: string | null;
+  /** Fait EN MON NOM par un membre qui me porte en tutelle (rattachement
+   *  accepté) : compté dans « Mes contributions », avec son étiquette. */
+  en_mon_nom?: boolean;
   amount: string | number;
   payment_method: string;
   payment_status: string;
@@ -78,6 +81,11 @@ type DonationRow = {
  * propre colonne.
  */
 function contributorLabel(d: DonationRow, personal: boolean): string {
+  /* Le Jëf qu'un autre a fait pour MOI : on dit qui, puisque ce n'est pas moi
+     qui ai versé. Anonyme, le serveur ne rend pas son nom. */
+  if (personal && d.en_mon_nom) {
+    return d.is_anonymous ? "En votre nom" : `En votre nom · par ${d.donor_name || "—"}`;
+  }
   if (d.beneficiary_name) return `Tutelle - ${d.beneficiary_name}`;
   return personal ? "Moi-même" : "En son nom";
 }
@@ -109,7 +117,8 @@ export function DonationListClient({
   const { mine, collected } = useMemo(() => {
     if (!segmented) return { mine: initialDonations, collected: [] };
     return {
-      mine: initialDonations.filter((d) => d.donor === viewerId),
+      /* « Mes Jëfs » compte aussi ceux qu'on a faits en son nom. */
+      mine: initialDonations.filter((d) => d.donor === viewerId || d.en_mon_nom),
       collected: initialDonations.filter(
         (d) => d.collector === viewerId && d.donor !== viewerId,
       ),
@@ -373,7 +382,11 @@ function DonationTable({
         header: "Contributeur",
         hideBelow: "lg",
         cell: (d) =>
-          d.beneficiary_name ? (
+          personal && d.en_mon_nom ? (
+            <span className="ax-badge ax-badge--accent ax-badge--sm">
+              {contributorLabel(d, personal)}
+            </span>
+          ) : d.beneficiary_name ? (
             <span className="ax-badge ax-badge--info ax-badge--sm">
               {contributorLabel(d, personal)}
             </span>

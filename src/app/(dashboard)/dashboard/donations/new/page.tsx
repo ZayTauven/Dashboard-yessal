@@ -14,7 +14,7 @@ import type { Role } from "@/lib/nav";
    part, restée sur les anciens moyens de paiement : le virement y réclamait
    une référence sans champ pour la saisir, la carte ne redirigeait pas, et le
    Jëf était créé AVANT l'échec — un doublon à chaque nouvel essai. */
-const DONATE_ROLES = new Set(["member", "collector", "chef_daara", "admin", "tutelle", "guide"]);
+const DONATE_ROLES = new Set(["member", "collector", "chef_daara", "admin", "guide"]);
 
 export default async function NewDonationPage({
   searchParams,

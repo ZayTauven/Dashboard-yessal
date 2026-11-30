@@ -6,7 +6,6 @@ const ROLE_LABEL: Record<string, string> = {
   chef_daara: "Coordinateur du Daara",
   collector: "Collecteur",
   member: "Talubé",
-  tutelle: "Sous tutelle",
 };
 
 export function roleLabel(role?: string | null) {

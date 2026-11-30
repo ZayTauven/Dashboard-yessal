@@ -162,7 +162,7 @@ export function QuickActions({ role = "member", open, onOpenChange }: QuickActio
             label: "Tableau de bord",
             icon: LayoutDashboard,
             href: "/dashboard",
-            roles: ["admin", "chef_daara", "collector", "member", "tutelle"],
+            roles: ["admin", "chef_daara", "collector", "member"],
           },
           {
             id: "campaigns",

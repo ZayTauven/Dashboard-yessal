@@ -34,7 +34,9 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
-export type Role = "admin" | "chef_daara" | "collector" | "member" | "tutelle" | "guide";
+/* `tutelle` n'est plus un rôle depuis le 2026-11-30 : un proche porté est un
+   talubé (ou n'a pas de compte). La tutelle reste le nom du module. */
+export type Role = "admin" | "chef_daara" | "collector" | "member" | "guide";
 
 export interface NavLeaf {
   id: string;
@@ -102,7 +104,7 @@ export function navSections(role: Role): NavSection[] {
           icon: LayoutDashboard,
           /* Sangue Bi n'a pas de tableau de bord : `/dashboard` la renvoie au
              Suivi du Kourel, qui a déjà son entrée juste en dessous. */
-          roles: ["admin", "chef_daara", "collector", "member", "tutelle"],
+          roles: ["admin", "chef_daara", "collector", "member"],
           keywords: ["accueil", "kpi", "statistiques"],
         },
         /* La fenêtre de Sangue Bi, la guide du Kourel : toute la plateforme
@@ -190,7 +192,7 @@ export function navSections(role: Role): NavSection[] {
           title: "Mon Daara",
           href: "/dashboard/daara",
           icon: UsersRound,
-          roles: ["chef_daara", "collector", "member", "tutelle"],
+          roles: ["chef_daara", "collector", "member"],
         },
         {
           id: "chat",
@@ -215,7 +217,7 @@ export function navSections(role: Role): NavSection[] {
           icon: UserCheck,
           /* Tout compte peut être PORTÉ, et doit pouvoir y accepter une
              demande de rattachement — c'est ici qu'ouvre la notification. */
-          roles: ["member", "collector", "chef_daara", "guide", "tutelle"],
+          roles: ["member", "collector", "chef_daara", "guide"],
           keywords: ["proches", "famille"],
         },
       ],

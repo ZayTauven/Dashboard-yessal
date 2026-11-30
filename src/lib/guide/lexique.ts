@@ -75,7 +75,7 @@ export const LEXIQUE: LexTerm[] = [
   {
     id: "tutelle",
     word: "Tutelle",
-    def: "Une personne au nom de laquelle un membre donne : un enfant, un parent, un proche disparu. Elle est enregistrée avec un prénom, un nom et le lien de parenté. Un Jëf porté au nom d'une tutelle reste versé par le tuteur, mais garde inscrit le nom du bénéficiaire — et, si la tutelle a son propre compte, le don apparaît dans son historique.",
+    def: "Une personne au nom de laquelle un membre donne : un enfant, un parent, un proche disparu. Elle est enregistrée avec un prénom, un nom et le lien de parenté. Un Jëf porté au nom d'une tutelle reste versé par le tuteur, mais garde inscrit le nom du bénéficiaire — et, si la personne a son propre compte et accepte le rattachement que le tuteur lui demande, le don apparaît dans « Mes contributions », avec une étiquette qui dit qui l'a fait.",
     short: "La personne au nom de qui l'on donne. Le don reste versé par le tuteur.",
     where: "Rail de gauche → Tutelles",
     picto: "solidarite.png",
