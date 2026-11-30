@@ -1,4 +1,4 @@
-import { getTutelles } from "@/app/actions/tutelles";
+import { getTutelles, getTutellesQuiMePortent } from "@/app/actions/tutelles";
 import { getProfile } from "@/app/actions/users";
 import { ErrorAlert } from "@/components/ui/error-alert";
 import { PageHead } from "@/components/vireo/PageHead";
@@ -6,9 +6,12 @@ import type { Role } from "@/lib/nav";
 import { TutelleClient, type Tutelle } from "./TutelleClient";
 
 export default async function TutellesPage() {
-  const [{ data: tutelles, error }, { data: profile }] = await Promise.all([
+  /* « Ceux qui vous portent » ne fait pas tomber la page : en cas d'échec, on
+     montre au moins ses propres proches. */
+  const [{ data: tutelles, error }, { data: profile }, { data: portent }] = await Promise.all([
     getTutelles(),
     getProfile(),
+    getTutellesQuiMePortent(),
   ]);
 
   const role = (profile?.role ?? "member") as Role;
@@ -24,7 +27,7 @@ export default async function TutellesPage() {
       {error ? (
         <ErrorAlert message={error} />
       ) : (
-        <TutelleClient initialTutelles={(tutelles || []) as Tutelle[]} />
+        <TutelleClient initialTutelles={(tutelles || []) as Tutelle[]} portent={portent} />
       )}
     </div>
   );

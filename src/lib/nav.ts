@@ -213,7 +213,9 @@ export function navSections(role: Role): NavSection[] {
           title: "Tutelles",
           href: "/dashboard/tutelles",
           icon: UserCheck,
-          roles: ["member", "collector"],
+          /* Tout compte peut être PORTÉ, et doit pouvoir y accepter une
+             demande de rattachement — c'est ici qu'ouvre la notification. */
+          roles: ["member", "collector", "chef_daara", "guide", "tutelle"],
           keywords: ["proches", "famille"],
         },
       ],
