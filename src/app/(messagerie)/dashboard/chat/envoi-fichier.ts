@@ -54,7 +54,7 @@ export function apercuVideo(file: File): Promise<ApercuVideo> {
   });
 }
 
-type ResultatEnvoi = { data?: MessageRow; error?: string };
+type ResultatEnvoi = { data?: MessageRow; error?: string; code?: string; status?: number };
 
 /**
  * Envoie une pièce jointe vers `/api/chat/upload`.
@@ -77,7 +77,8 @@ export function envoyerFichier(form: FormData, onProgress: (percent: number) => 
       } else if (xhr.status === 413) {
         resolve({ error: "Ce fichier dépasse la taille autorisée par le serveur." });
       } else {
-        resolve({ error: (xhr.response as { error?: string } | null)?.error || "Impossible d'envoyer le fichier." });
+        const body = xhr.response as { error?: string; code?: string } | null;
+        resolve({ error: body?.error || "Impossible d'envoyer le fichier.", code: body?.code, status: xhr.status });
       }
     };
     xhr.send(form);

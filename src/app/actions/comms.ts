@@ -13,6 +13,13 @@ async function getAuthHeader(): Promise<HeadersInit | undefined> {
   return token ? { Authorization: `Bearer ${token}` } : undefined;
 }
 
+/** Le `code` machine d'une erreur DRF (`terms_required`…), s'il y en a un. */
+function errorCode(body: unknown): string | undefined {
+  if (!body || typeof body !== "object") return undefined;
+  const code = (body as { code?: unknown }).code;
+  return typeof code === "string" ? code : undefined;
+}
+
 export async function getChats() {
   try {
     const res = await fetch(`${BACKEND_URL}/api/comms/`, {
@@ -63,7 +70,15 @@ export async function sendChatMessage(formData: FormData) {
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      return { error: messageForErrors(err, "Impossible d'envoyer le message.") };
+      /* `code` : `terms_required` quand les conditions d'utilisation n'ont pas
+         été acceptées — l'écran les propose, puis renvoie le message. */
+      /* `status` : un 403 autre que les conditions est un refus définitif
+         (« Ce message n'a pas pu être remis. ») — pas de « Réessayer ». */
+      return {
+        error: messageForErrors(err, "Impossible d'envoyer le message."),
+        code: errorCode(err),
+        status: res.status,
+      };
     }
 
     /* Pas de `revalidatePath` : l'écran tient son état côté client, et
@@ -367,6 +382,7 @@ export async function createChat(payload: {
       return {
         error:
           messageForErrors(err, "Impossible de créer le salon."),
+        code: errorCode(err),
       };
     }
     revalidatePath("/dashboard/chat");

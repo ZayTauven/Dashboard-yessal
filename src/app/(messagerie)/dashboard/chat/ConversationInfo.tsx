@@ -12,12 +12,20 @@
  * nomment d'autres modérateurs — `chat.can_moderate` dit si l'on en est.
  */
 import { useMemo, useState } from "react";
-import { Bell, BellOff, LogOut, PenLine, Settings2, Shield, ShieldCheck, Trash2, UserMinus, UserPlus, X } from "lucide-react";
+import { Ban, Bell, BellOff, LogOut, PenLine, Settings2, Shield, ShieldCheck, Trash2, UserMinus, UserPlus, X } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { chatIcon } from "./ChannelIcons";
 import { initials, roleLabel } from "./format";
 import { MemberPicker } from "./MemberPicker";
+import {
+  BLOCK_EFFECT,
+  formatDakar,
+  isBlockable,
+  reasonLabel,
+  type Report,
+  type SalonReportAction,
+} from "@/lib/moderation";
 import type { ChatMember, ChatRow, DirectorySearchUser } from "./types";
 
 const STAFF = new Set(["admin", "chef_daara"]);
@@ -40,6 +48,11 @@ export function ConversationInfo({
   onSetModerator,
   onSetAuthor,
   onOpenSettings,
+  blockedIds,
+  onBlock,
+  onUnblock,
+  reports = null,
+  onResolveReport,
 }: {
   chat: ChatRow;
   members: ChatMember[];
@@ -62,6 +75,13 @@ export function ConversationInfo({
   onSetAuthor: (userId: number, canPost: boolean) => Promise<boolean>;
   /** Les réglages du canal ou du salon par titre — administration. */
   onOpenSettings: () => void;
+  /** Les membres que j'ai bloqués. */
+  blockedIds: Set<number>;
+  onBlock: (user: { id: number; name: string }) => void;
+  onUnblock: (user: { id: number; name: string }) => void;
+  /** Signalements ouverts du salon (modérateurs) ; `null` : pas modérateur, ou pas encore chargés. */
+  reports?: Report[] | null;
+  onResolveReport?: (report: Report, action: SalonReportAction) => void;
 }) {
   const [picking, setPicking] = useState<"members" | "author" | null>(null);
   const [picked, setPicked] = useState<DirectorySearchUser[]>([]);
@@ -98,6 +118,16 @@ export function ConversationInfo({
     !(isTitleSalon && m.par_audience) &&
     (isAdmin || (!m.is_moderator && m.role !== "admin"));
 
+  /* « Retirer l'auteur du salon » : pas pour un modérateur du salon ni pour
+     qui y est par son titre — le serveur le refuserait (400). */
+  const canRemoveAuthor = (r: Report) => {
+    if (!r.reported_user) return false;
+    const m = members.find((x) => x.id === r.reported_user?.id);
+    /* Déjà sorti du salon : rien à retirer. */
+    if (!m) return false;
+    return !m.is_moderator && !(isTitleSalon && m.par_audience);
+  };
+
   const closePicker = () => {
     setPicking(null);
     setPicked([]);
@@ -113,6 +143,75 @@ export function ConversationInfo({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {/* En tête du panneau : un signalement attend une décision des
+            modérateurs (Q4 du Kourel, 2026-12-06). Le nom de qui a signalé
+            n'est jamais montré ici. */}
+        {isGroup && canManage && reports && (
+          <section id="signalements" className="border-b px-3 pb-3" aria-labelledby="signalements-titre">
+            <h4 id="signalements-titre" className="flex items-center gap-2 px-2 pb-2 text-[11px] font-bold tracking-wider text-muted-foreground">
+              SIGNALEMENTS À TRAITER
+              {reports.length > 0 && (
+                <span className="ax-badge ax-badge--warning ax-badge--sm tabular-nums">{reports.length}</span>
+              )}
+            </h4>
+            {reports.length === 0 ? (
+              <p className="px-2 text-xs text-muted-foreground">Aucun signalement à traiter.</p>
+            ) : (
+              <ul className="space-y-2">
+                {reports.map((r) => {
+                  const n = r.reports_on_message;
+                  const excerpt = r.content?.trim() || (r.message.has_file ? "Pièce jointe" : "Message sans texte");
+                  return (
+                    <li key={r.id} className="rounded-lg border bg-card px-3 py-2.5">
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+                        <span className="ax-badge ax-badge--neutral ax-badge--sm">{reasonLabel(r.reason, r.reason_label)}</span>
+                        <span>{formatDakar(r.created_at)}</span>
+                      </p>
+                      <p className="mt-1.5 line-clamp-3 text-sm break-words">{excerpt}</p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        {r.reported_user?.name ?? "Compte supprimé"} · signalé par {n} membre{n > 1 ? "s" : ""}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {!r.message.is_deleted && (
+                          <button
+                            type="button"
+                            className="ax-btn ax-btn--outline ax-btn--sm"
+                            disabled={busy}
+                            onClick={() => onResolveReport?.(r, "delete_message")}
+                          >
+                            <span className="ax-btn__label">Retirer le message</span>
+                          </button>
+                        )}
+                        {canRemoveAuthor(r) && (
+                          <button
+                            type="button"
+                            className="ax-btn ax-btn--ghost-danger ax-btn--sm"
+                            disabled={busy}
+                            onClick={() => onResolveReport?.(r, "remove_from_chat")}
+                          >
+                            <span className="ax-btn__label">Retirer l&apos;auteur du salon</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="ax-btn ax-btn--ghost ax-btn--sm"
+                          disabled={busy}
+                          onClick={() => onResolveReport?.(r, "dismiss")}
+                        >
+                          <span className="ax-btn__label">Classer</span>
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <p className="px-2 pt-2 text-[11px] text-muted-foreground">
+              Les signalements graves (suspension de compte) restent à l&apos;administration.
+            </p>
+          </section>
+        )}
+
         <div className="flex flex-col items-center gap-2 px-4 pb-4 pt-2 text-center">
           <Avatar className="h-16 w-16">
             {chat.avatar ? <AvatarImage src={chat.avatar} alt="" /> : null}
@@ -231,7 +330,9 @@ export function ConversationInfo({
                           {m.id === currentUserId ? " (vous)" : ""}
                         </span>
                         <span className="block truncate text-[11px] text-muted-foreground">
-                          {[isGroup && m.is_moderator ? "Modérateur" : null, roleLabel(m.role), m.daara_name].filter(Boolean).join(" · ")}
+                          {[blockedIds.has(m.id) ? "Bloqué par vous" : null, isGroup && m.is_moderator ? "Modérateur" : null, roleLabel(m.role), m.daara_name]
+                            .filter(Boolean)
+                            .join(" · ")}
                         </span>
                       </span>
                       {isGroup && canManage && m.id !== currentUserId && (
@@ -244,6 +345,19 @@ export function ConversationInfo({
                           title={m.is_moderator ? "Décharger de la modération" : "Nommer modérateur"}
                         >
                           {m.is_moderator ? <ShieldCheck size={15} aria-hidden /> : <Shield size={15} aria-hidden />}
+                        </button>
+                      )}
+                      {isGroup && isBlockable(m, currentUserId) && (
+                        <button
+                          type="button"
+                          onClick={() => (blockedIds.has(m.id) ? onUnblock(m) : onBlock(m))}
+                          disabled={busy}
+                          className={`rounded p-1 ${blockedIds.has(m.id) ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                          aria-pressed={blockedIds.has(m.id)}
+                          aria-label={blockedIds.has(m.id) ? `Débloquer ${m.name}` : `Bloquer ${m.name}`}
+                          title={blockedIds.has(m.id) ? "Débloquer" : "Bloquer"}
+                        >
+                          <Ban size={15} aria-hidden />
                         </button>
                       )}
                       {isGroup && canRemove(m) && (
@@ -263,6 +377,27 @@ export function ConversationInfo({
                 </ul>
               </section>
             ))}
+          </div>
+        )}
+
+        {chat.chat_type === "direct" && other && isBlockable(other, currentUserId) && (
+          <div className="border-t px-4 py-4">
+            {blockedIds.has(other.id) ? (
+              <button type="button" className="ax-btn ax-btn--outline ax-btn--sm w-full" onClick={() => onUnblock(other)} disabled={busy}>
+                <Ban size={14} aria-hidden />
+                <span className="ax-btn__label">Débloquer {other.name}</span>
+              </button>
+            ) : (
+              <button type="button" className="ax-btn ax-btn--outline ax-btn--sm w-full" onClick={() => onBlock(other)} disabled={busy}>
+                <Ban size={14} aria-hidden />
+                <span className="ax-btn__label">Bloquer {other.name}</span>
+              </button>
+            )}
+            <p className="ax-text-subtle mt-2 text-center text-[11px]">
+              {blockedIds.has(other.id)
+                ? "Ses messages sont masqués."
+                : BLOCK_EFFECT}
+            </p>
           </div>
         )}
 

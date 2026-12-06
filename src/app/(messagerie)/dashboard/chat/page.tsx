@@ -10,7 +10,8 @@ import { jwtDecode } from "jwt-decode";
 export default async function ChatPage({
   searchParams,
 }: {
-  searchParams: Promise<{ chat?: string; with?: string }>;
+  /** `panel=signalements` : lien de la notification des modérateurs (`/dashboard/chat/<id>/signalements`). */
+  searchParams: Promise<{ chat?: string; with?: string; panel?: string }>;
 }) {
   const resolvedSearchParams = await searchParams;
   const [{ data: chats, error }, { data: profile }] = await Promise.all([
@@ -97,6 +98,8 @@ export default async function ChatPage({
             daaraId={daaraId}
             viewerRole={role}
             daarasForSelect={daarasForSelect}
+            termsAcceptedAt={profile?.terms_accepted_at ?? null}
+            initialInfoPanel={resolvedSearchParams.panel === "signalements" ? "signalements" : null}
           />
         )}
     </div>

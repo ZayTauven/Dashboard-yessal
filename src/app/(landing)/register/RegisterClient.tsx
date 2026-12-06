@@ -268,6 +268,26 @@ export default function RegisterClient({ daaras }: { daaras: DaaraOption[] }) {
                   </div>
                 </div>
 
+                {/* Exigé par les stores pour une app où les membres publient :
+                    l'accord est donné ici, et le serveur l'enregistre avec le
+                    compte (`accept_terms`). `required` : le navigateur refuse
+                    l'envoi sans la case, l'action serveur le revérifie. */}
+                <label className="ax-check items-start text-sm">
+                  <input
+                    type="checkbox"
+                    name="accept_terms"
+                    className="ax-checkbox"
+                    required
+                  />
+                  <span>
+                    J&apos;accepte les{" "}
+                    <Link href="/conditions" target="_blank" rel="noopener" className="ax-link">
+                      conditions d&apos;utilisation
+                    </Link>
+                    <span className="ax-field__required" aria-hidden="true"> *</span>
+                  </span>
+                </label>
+
                 {errorMsg && (
                   <p
                     className="ax-field__message ax-field__message--error"

@@ -109,7 +109,13 @@ export type MessageRow = {
    * État local d'un message pas encore confirmé par le serveur. Absent sur
    * tout ce qui vient de l'API ou de Pusher.
    */
-  local?: { status: "sending" | "failed"; file?: File | null; previewUrl?: string | null; clientId?: string; progress?: number };
+  /*
+   * `failed` : échec réseau ou serveur, « Réessayer ». `undelivered` : refus
+   * définitif (403 du serveur, membre bloqué…), sans nouvel essai.
+   * `awaiting_terms` : en attente de l'accord aux conditions d'utilisation,
+   * part dès « J'accepte ».
+   */
+  local?: { status: "sending" | "failed" | "undelivered" | "awaiting_terms"; file?: File | null; previewUrl?: string | null; clientId?: string; progress?: number };
   /** Renvoyé par l'événement Pusher : l'identifiant de la bulle optimiste d'origine. */
   client_id?: string | null;
 };

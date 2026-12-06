@@ -20,6 +20,7 @@ import {
   BookOpen,
   Building2,
   CalendarDays,
+  Flag,
   HandCoins,
   Landmark,
   LayoutDashboard,
@@ -65,6 +66,8 @@ export interface NavCounts {
   notifications?: number;
   /** Messages non lus, hors fils en sourdine — `useUnreadMessages`. */
   messages?: number;
+  /** Signalements de messages à traiter (`open_count`) — administration. */
+  reports?: number;
 }
 
 /*
@@ -240,6 +243,16 @@ export function navSections(role: Role): NavSection[] {
           href: "/dashboard/admin/users",
           icon: Users,
           keywords: ["permissions", "comptes"],
+        },
+        /* Les stores exigent une modération sous 24 h : l'entrée porte le
+           compteur de ce qui attend, comme Pilotage. */
+        {
+          id: "reports",
+          title: "Signalements",
+          href: "/dashboard/admin/reports",
+          icon: Flag,
+          badgeKey: "reports",
+          keywords: ["modération", "signaler", "messagerie", "bloquer", "abus"],
         },
         {
           id: "campaign-metrics",

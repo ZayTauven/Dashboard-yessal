@@ -64,6 +64,8 @@ import { CoverBand } from "@/components/vireo/CoverBand";
 import { StatusBadge } from "@/components/vireo/StatusBadge";
 import { checkFileSize } from "@/components/vireo/FileDrop";
 import { profileCompletionItems } from "@/lib/profile-completion";
+import { BlockedMembersSection } from "./BlockedMembersSection";
+import { DeleteAccountSection } from "./DeleteAccountSection";
 
 /*
  * Garde de taille commun aux dépôts de cet écran. Ils ont chacun leur propre
@@ -905,6 +907,13 @@ export function ProfileClient({
             </div>
           </section>
         )}
+
+        {/* Les blocages se décident dans la messagerie, se lèvent ici. */}
+        <BlockedMembersSection />
+
+        {/* Hors des onglets : la page publique /suppression-compte décrit le
+            chemin « Profil → Supprimer mon compte », sans détour par un onglet. */}
+        <DeleteAccountSection />
       </div>
     </div>
   );

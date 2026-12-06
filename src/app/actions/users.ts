@@ -373,6 +373,29 @@ export async function deleteUserAction(userId: number) {
   }
 }
 
+/**
+ * Exécute la demande de suppression d'un membre qui ne peut pas la faire
+ * lui-même (compte en attente ou bloqué) : même anonymisation que « Supprimer
+ * mon compte ». Le serveur refuse (409) un collecteur qui tient des espèces
+ * non remises, et dit pourquoi.
+ */
+export async function anonymizeUserAction(userId: number) {
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/users/${userId}/anonymize/`, {
+      method: "POST",
+      headers: await getAuthHeader(),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return { error: messageForErrors(data, "Suppression échouée.") };
+    }
+    return { success: true };
+  } catch (err) {
+    console.error("anonymizeUserAction:", err);
+    return { error: "Erreur réseau." };
+  }
+}
+
 export async function updatePilotageSettings(data: JsonPayload) {
   try {
     const res = await fetch(`${BACKEND_URL}/api/settings/pilotage/`, {

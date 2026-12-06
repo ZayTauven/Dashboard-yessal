@@ -44,7 +44,11 @@ export async function POST(request: NextRequest) {
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
       return NextResponse.json(
-        { error: messageForErrors(payload, "Impossible d'envoyer le fichier.") },
+        {
+          error: messageForErrors(payload, "Impossible d'envoyer le fichier."),
+          /* `terms_required` : l'écran propose les conditions, puis renvoie. */
+          code: typeof payload?.code === "string" ? payload.code : undefined,
+        },
         { status: res.status },
       );
     }

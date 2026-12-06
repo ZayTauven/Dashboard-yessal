@@ -32,6 +32,7 @@ import { Customizer } from "./Customizer";
 import { QuickActions } from "./QuickActions";
 import { AmbientBackdrop } from "./AmbientBackdrop";
 import { getTitleRequests, getPendingDocuments } from "@/app/actions/users";
+import { getOpenReportsCount } from "@/app/actions/moderation";
 import type { NotificationDto } from "@/app/actions/notifications";
 import type { NavCounts, Role } from "@/lib/nav";
 import { useUnreadMessages } from "@/hooks/useUnreadMessages";
@@ -196,12 +197,25 @@ export function AppShell({
         (req: { status?: string }) => req.status === "pending",
       ).length;
       const pendingDocs = (docs.data || []).length;
-      setCounts({ pilotage: pendingTitles + pendingDocs });
+      setCounts((c) => ({ ...c, pilotage: pendingTitles + pendingDocs }));
     })();
     return () => {
       cancelled = true;
     };
   }, [role]);
+
+  /* Signalements à traiter : relu à chaque navigation, pour que la pastille
+     baisse dès qu'un signalement est traité (un seul appel, léger). */
+  useEffect(() => {
+    if (role !== "admin") return;
+    let cancelled = false;
+    void getOpenReportsCount().then((reports) => {
+      if (!cancelled) setCounts((c) => ({ ...c, reports }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [role, pathname]);
 
   const toggleRail = useCallback(() => {
     if (isDesktop) c.toggleCollapsed();

@@ -12,7 +12,7 @@
  *   téléphone d'un membre dans un grand salon (voir `destinataires_push`).
  * — Un fichier se colle ou se dépose, en plus du trombone.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FileText, ImageIcon, Lock, Mic, Paperclip, Reply, Send, Square, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { checkFileSize, isVideoFile, MAX_FILE_SIZE_MB, MAX_VIDEO_FILE_SIZE_MB } from "@/components/vireo/FileDrop";
@@ -403,6 +403,16 @@ export function Composer({
  * navigateur sait produire — WebM/Opus (Chrome, Firefox) ou MP4/AAC (Safari) —
  * et Django accepte les deux (`EXTENSIONS_PIECE_JOINTE`).
  */
+/*
+ * La prise en charge se lit APRÈS l'hydratation : évaluée pendant le rendu,
+ * elle valait `false` au serveur et `true` au navigateur — le serveur rendait
+ * « Envoyer », le client le micro, et React levait une erreur d'hydratation.
+ * `useSyncExternalStore` rend la valeur serveur (`false`) au premier passage,
+ * puis celle du navigateur. La capacité ne change pas : aucun abonnement.
+ */
+const noSubscription = () => () => {};
+const canRecordVoice = () => typeof window.MediaRecorder !== "undefined" && !!navigator.mediaDevices;
+
 function useVoiceRecorder(onDone: (file: File) => void) {
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -410,7 +420,7 @@ function useVoiceRecorder(onDone: (file: File) => void) {
   const chunksRef = useRef<Blob[]>([]);
   const cancelledRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const supported = typeof window !== "undefined" && typeof window.MediaRecorder !== "undefined" && !!navigator.mediaDevices;
+  const supported = useSyncExternalStore(noSubscription, canRecordVoice, () => false);
 
   const cleanup = () => {
     if (timerRef.current) clearInterval(timerRef.current);

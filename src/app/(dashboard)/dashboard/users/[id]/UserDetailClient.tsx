@@ -72,6 +72,7 @@ import {
   statusLabel,
 } from "@/components/vireo/StatusBadge";
 import {
+  anonymizeUserAction,
   deleteUserAction,
   resetMemberPasswordAction,
   updateUserStatus,
@@ -388,26 +389,31 @@ export default function UserDetailClient({
 
   const handleDelete = () => {
     /*
-     * Le serveur refuse de supprimer un compte qui a des Jëfs (409) : la
-     * fenêtre annonçait l'inverse — « tous ses dons seront supprimés ». On le
-     * dit avant le clic, et on propose le geste qui marche : bloquer.
+     * Un compte qui a des Jëfs ne s'efface pas (le registre en dépend) : il
+     * s'ANONYMISE, comme quand le membre supprime lui-même son compte. C'est
+     * le geste qui exécute une demande de suppression arrivée par écrit, d'un
+     * membre en attente ou bloqué qui n'entre pas dans l'application. Pour
+     * couper l'accès sans rien effacer, c'est « Bloquer ».
      */
     if (donations.length > 0) {
+      const jefs =
+        donations.length > 1
+          ? `Ses ${donations.length} Jëfs restent au registre du Kourel, attribués`
+          : "Son Jëf reste au registre du Kourel, attribué";
       ask({
-        title: `Le compte de ${fullName} ne peut pas être supprimé`,
-        description: `Il porte ${donations.length} Jëf${donations.length > 1 ? "s" : ""} : le supprimer effacerait des contributions du registre. Bloquez-le plutôt : il ne pourra plus se connecter, et son historique reste intact.`,
-        tone: "warning",
-        cancelLabel: "Fermer",
-        confirmLabel: "Bloquer l'accès",
+        title: `Supprimer le compte de ${fullName} ?`,
+        description: `${jefs} à « Membre supprimé ». Son nom, ses coordonnées, son profil, ses pièces d'identité et ses proches sont effacés, et il ne pourra plus se connecter. C'est irréversible : à faire seulement à la demande du membre. Pour lui couper l'accès sans rien effacer, bloquez-le.`,
+        cancelLabel: "Annuler",
+        confirmLabel: "Supprimer ses données",
         onConfirm: () =>
           startTransition(async () => {
-            const res = await updateUserStatus(user.id, "block");
+            const res = await anonymizeUserAction(user.id);
             if (res.error) {
               toast.error(res.error);
               return;
             }
-            toast.success("Accès bloqué.");
-            router.refresh();
+            toast.success("Compte supprimé.");
+            router.push("/dashboard/members");
           }),
       });
       return;

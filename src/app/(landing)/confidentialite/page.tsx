@@ -30,7 +30,7 @@ export const metadata: Metadata = {
  * pas d'adresse. À compléter dès que le Kourel a tranché : remettre un
  * `mailto:` dans « Qui est responsable » et dans « Vos droits ».
  */
-const MISE_A_JOUR = "11 novembre 2026";
+const MISE_A_JOUR = "5 décembre 2026";
 const RESPONSABLE = "l’administration du Kourel";
 
 export default function ConfidentialitePage() {
@@ -90,6 +90,16 @@ export default function ConfidentialitePage() {
           <li>
             <strong>Vos échanges dans la messagerie :</strong> messages,
             photos, vidéos, notes vocales et documents.
+          </li>
+          <li>
+            <strong>Vos signalements et vos blocages</strong>&nbsp;: le
+            message signalé, son texte au moment du signalement, le motif et
+            votre commentaire&nbsp;; la liste des membres que vous avez
+            bloqués. La date à laquelle vous avez accepté les{" "}
+            <Link href="/conditions" className="ax-link">
+              conditions d’utilisation
+            </Link>
+            .
           </li>
         </ul>
 
@@ -170,7 +180,12 @@ export default function ConfidentialitePage() {
           </li>
           <li>
             <strong>Vos messages</strong> ne sont lus que par les participants
-            de la discussion ou du salon.
+            de la discussion ou du salon. Une exception&nbsp;: quand un message
+            est signalé, l’administration lit ce message et les trois messages
+            qui le précèdent et le suivent, pour décider&nbsp;; dans un salon,
+            ses modérateurs voient aussi le signalement, sans le nom de celui
+            qui l’a fait. Le membre signalé n’est pas prévenu&nbsp;; un membre
+            bloqué ne reçoit aucune notification de ce blocage.
           </li>
         </ul>
         <p>
@@ -220,10 +235,23 @@ export default function ConfidentialitePage() {
           effacement automatique n’est programmé.
         </p>
         <p>
-          Vos Jëfs font partie des comptes du Kourel : ils restent au registre
-          même si vous quittez l’application. Un compte qui a enregistré des
-          Jëfs n’est donc pas supprimé mais fermé — vous ne pouvez plus vous y
-          connecter, et vos contributions restent comptabilisées.
+          Vous pouvez supprimer votre compte vous-même, à tout moment. La
+          suppression efface vos données personnelles décrites plus haut&nbsp;:
+          identité et coordonnées, photo, profil, pièces d’identité et
+          personnes sous votre tutelle. Vous ne pouvez plus vous connecter.
+        </p>
+        <p>
+          Vos Jëfs, eux, restent au registre, attribués à «&nbsp;Membre
+          supprimé&nbsp;», parce qu’ils font partie des comptes du Kourel. Les
+          messages, photos et fichiers que vous avez envoyés dans les
+          discussions sont conservés de la même façon, sous «&nbsp;Membre
+          supprimé&nbsp;». Un collecteur ou un administrateur garde son nom
+          sur les bordereaux de remise qu’il a signés, pièces comptables du
+          Kourel. Le journal des actions de l’administration garde la
+          trace des opérations faites sur votre compte. Vos paiements en ligne
+          restent enregistrés chez Bictorys selon ses propres obligations, et
+          les sauvegardes de la base peuvent contenir vos anciennes
+          informations jusqu’à leur remplacement.
         </p>
 
         <h2>Cookies</h2>
@@ -248,8 +276,12 @@ export default function ConfidentialitePage() {
           <li>vous opposer à un traitement.</li>
         </ul>
         <p>
-          Pour exercer ces droits, adressez-vous au coordinateur de votre
-          Daara ou à un administrateur. Si la réponse ne vous
+          Pour supprimer votre compte, suivez les étapes de la page{" "}
+          <Link href="/suppression-compte" className="ax-link">
+            Supprimer son compte
+          </Link>
+          . Pour exercer les autres droits, adressez-vous au coordinateur de
+          votre Daara ou à un administrateur. Si la réponse ne vous
           satisfait pas, vous pouvez saisir la Commission de protection des
           données personnelles (CDP) du Sénégal.
         </p>

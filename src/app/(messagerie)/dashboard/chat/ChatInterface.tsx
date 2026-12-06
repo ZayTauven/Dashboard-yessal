@@ -25,7 +25,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Pusher from "pusher-js";
 import { toast } from "sonner";
-import { ArrowLeft, BellOff, PanelRight, Search, X } from "lucide-react";
+import { ArrowLeft, Ban, BellOff, PanelRight, Search, X } from "lucide-react";
 import { useConfirm } from "@/components/vireo/ConfirmDialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -63,6 +63,14 @@ import {
   updatePilotageConfig,
   type ChatInviteMode,
 } from "@/app/actions/comms";
+import { blockUser, getBlocks, getChatReports, resolveChatReport, unblockUser } from "@/app/actions/moderation";
+import {
+  BLOCK_EFFECT,
+  isBlockable,
+  TERMS_REQUIRED,
+  type Report,
+  type SalonReportAction,
+} from "@/lib/moderation";
 import { chatIcon } from "./ChannelIcons";
 import { ChannelSettings } from "./ChannelSettings";
 import { ChatSidebar, type SidebarPanel } from "./ChatSidebar";
@@ -71,6 +79,8 @@ import { apercuVideo, envoyerFichier } from "./envoi-fichier";
 import { ConversationInfo } from "./ConversationInfo";
 import { MemberPicker } from "./MemberPicker";
 import { MessageThread } from "./MessageThread";
+import { ReportMessageDialog } from "./ReportMessageDialog";
+import { TermsDialog } from "./TermsDialog";
 import { InvitesPanel, PilotagePanel, SearchPanel, SettingsPanel } from "./SidePanels";
 import { formatTime, initials, roleLabel } from "./format";
 import type {
@@ -167,6 +177,8 @@ export function ChatInterface({
   daaraId,
   viewerRole = "member",
   daarasForSelect = [],
+  termsAcceptedAt = null,
+  initialInfoPanel = null,
 }: {
   initialChats: ChatRow[];
   currentUserId: number;
@@ -178,6 +190,10 @@ export function ChatInterface({
   daaraId?: number | null;
   viewerRole?: string;
   daarasForSelect?: DaaraOption[];
+  /** Date d'accord aux conditions d'utilisation (`profile.terms_accepted_at`), `null` : jamais. */
+  termsAcceptedAt?: string | null;
+  /** `signalements` : le lien de la notification des modérateurs ouvre le panneau d'infos. */
+  initialInfoPanel?: "signalements" | null;
 }) {
   const canCreateSalon = viewerRole === "admin" || viewerRole === "chef_daara";
   const isAdmin = viewerRole === "admin";
@@ -186,7 +202,7 @@ export function ChatInterface({
   const [panel, setPanel] = useState<SidebarPanel>("chats");
   /** Sous 768 px, la colonne des canaux et le fil ne tiennent pas côte à côte. */
   const [mobileView, setMobileView] = useState<"list" | "thread">(initialSelectedChatId ? "thread" : "list");
-  const [showInfo, setShowInfo] = useState(false);
+  const [showInfo, setShowInfo] = useState(initialInfoPanel === "signalements");
 
   const [chatList, setChatList] = useState<ChatRow[]>(() => sortChats(initialChats));
   const [selectedId, setSelectedId] = useState<number | null>(() => {
@@ -218,6 +234,11 @@ export function ChatInterface({
   }, []);
 
   const [messages, setMessages] = useState<MessageRow[]>([]);
+  /* Le fil vu par l'acceptation des conditions, qui renvoie ses bulles en attente. */
+  const messagesRef = useRef<MessageRow[]>(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
   const [loadingThread, setLoadingThread] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -261,6 +282,26 @@ export function ChatInterface({
   const [manualPicked, setManualPicked] = useState<DirectorySearchUser[]>([]);
   const [createError, setCreateError] = useState("");
 
+  /* ── Signaler, bloquer, conditions d'utilisation (stores, 2026-12-05) ── */
+  const [reporting, setReporting] = useState<MessageRow | null>(null);
+  /* Les membres que j'ai bloqués. Le serveur filtre déjà fils, aperçus et
+     non-lus ; pas les événements Pusher, que l'écran écarte lui-même. */
+  const [blockedIds, setBlockedIds] = useState<Set<number>>(() => new Set());
+  const blockedRef = useRef<Set<number>>(blockedIds);
+  useEffect(() => {
+    blockedRef.current = blockedIds;
+  }, [blockedIds]);
+  /* Ce que le refus `terms_required` a laissé en suspens, renvoyé dès
+     l'acceptation : les bulles restées dans le fil, et la création de salon. */
+  const [termsOpen, setTermsOpen] = useState(false);
+  /* Lu dans le profil : sans accord, le dialogue s'ouvre AVANT tout envoi
+     (rien n'est téléversé pour rien). Le 403 `terms_required` reste le filet. */
+  const [termsAccepted, setTermsAccepted] = useState(Boolean(termsAcceptedAt));
+  const termsRetryCreateRef = useRef(false);
+  /* Signalements ouverts du salon, pour ses modérateurs (Q4, 2026-12-06).
+     `null` : pas un salon que je modère, ou pas encore chargés. */
+  const [chatReports, setChatReports] = useState<Report[] | null>(null);
+
   const modeOptions = isAdmin ? ADMIN_MODES : CHEF_MODES;
 
   // ─── Chargements annexes ──────────────────────────────────────────────
@@ -279,6 +320,16 @@ export function ChatInterface({
   const reloadChats = useCallback(async () => {
     const res = await getChats();
     if (res.data) setChatList(sortChats(res.data as ChatRow[]));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void getBlocks().then((res) => {
+      if (active && res.data) setBlockedIds(new Set(res.data.map((b) => b.user.id)));
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -323,6 +374,9 @@ export function ChatInterface({
     pusherRef.current = pusher;
 
     const onChatUpdated = (data: ChatUpdatedEvent) => {
+      /* Un message d'un membre bloqué ne remonte ni l'aperçu ni les non-lus. */
+      const sender = data.last_message?.sender_id;
+      if (sender && blockedRef.current.has(sender)) return;
       /* Un fil absent de la liste (salon où l'on vient d'être ajouté, canal
          tout juste créé) : on recharge. HORS du `setChatList` — `reloadChats`
          appelle une action serveur, qui met à jour le routeur de Next ; depuis
@@ -461,6 +515,8 @@ export function ChatInterface({
       setResyncTick((t) => t + 1);
     });
     msgChannel.bind("new-message", (data: MessageRow) => {
+      /* Le serveur ne filtre pas le temps réel : un membre bloqué est écarté ici. */
+      if (data.sender?.id && blockedRef.current.has(data.sender.id)) return;
       setMessages((prev) => {
         if (prev.some((m) => m.id === data.id)) return prev;
         /* Mon propre message peut arriver par Pusher avant la réponse HTTP :
@@ -678,7 +734,7 @@ export function ChatInterface({
 
     startTransition(async () => {
       const file = local.local?.file;
-      let res: { data?: unknown; error?: string };
+      let res: { data?: unknown; error?: string; code?: string; status?: number };
       if (file) {
         await renewChatSession();
         const { thumbnail, duration } = await apercuVideo(file);
@@ -691,8 +747,25 @@ export function ChatInterface({
         res = await sendChatMessage(formData);
       }
       if (res.error) {
+        /*
+         * Trois issues :
+         *  · conditions à accepter — la bulle attend l'accord, texte et pièce
+         *    jointe compris, et repart dès « J'accepte » ;
+         *  · autre refus 403 (« Ce message n'a pas pu être remis. ») — définitif,
+         *    « Non remis » sans « Réessayer », la phrase du serveur une fois ;
+         *  · le reste (réseau, serveur) — « Réessayer ».
+         */
+        const terms = res.code === TERMS_REQUIRED;
+        const status = terms ? "awaiting_terms" : res.status === 403 ? "undelivered" : "failed";
+        setMessages((prev) =>
+          prev.map((m) => (m.id === local.id ? { ...local, local: { ...local.local!, status, progress: undefined } } : m)),
+        );
+        if (terms) {
+          setTermsAccepted(false);
+          setTermsOpen(true);
+          return;
+        }
         toast.error(res.error);
-        setMessages((prev) => prev.map((m) => (m.id === local.id ? { ...m, local: { ...m.local!, status: "failed" } } : m)));
         return;
       }
       const saved = res.data as MessageRow;
@@ -736,7 +809,7 @@ export function ChatInterface({
       is_deleted: false,
       sent_at: now,
       local: {
-        status: "sending",
+        status: termsAccepted ? "sending" : "awaiting_terms",
         file,
         previewUrl: kind === "image" && file ? URL.createObjectURL(file) : null,
         clientId: `web-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -755,6 +828,12 @@ export function ChatInterface({
       },
       last_activity_at: now,
     });
+    /* Pas encore d'accord aux conditions : rien ne part (ni texte ni fichier)
+       avant « J'accepte ». La bulle attend dans le fil. */
+    if (!termsAccepted) {
+      setTermsOpen(true);
+      return;
+    }
     deliver(selectedChat.id, local);
   };
 
@@ -805,6 +884,148 @@ export function ChatInterface({
           );
       },
     });
+  };
+
+  // ─── Signalements du salon (modérateurs) ──────────────────────────────
+  const moderatedSalonId =
+    selectedChat?.chat_type === "group" && selectedChat.can_moderate && !selectedChat.archived_at ? selectedChat.id : null;
+  useEffect(() => {
+    setChatReports(null);
+    if (!moderatedSalonId) return;
+    let active = true;
+    void getChatReports(moderatedSalonId).then((res) => {
+      /* Un refus (403) ou une panne : la section ne s'affiche pas, rien de plus. */
+      if (active && res.data) setChatReports(res.data.results);
+    });
+    return () => {
+      active = false;
+    };
+  }, [moderatedSalonId]);
+
+  const handleResolveChatReport = (report: Report, action: SalonReportAction) => {
+    if (!selectedChat) return;
+    const chat = selectedChat;
+    const author = report.reported_user?.name ?? "l'auteur";
+    const n = report.reports_on_message;
+    const closes =
+      n > 1
+        ? ` Les ${n} signalements de ce message sont clos ; les membres qui l'ont signalé sont prévenus qu'il a été examiné.`
+        : " Le membre qui l'a signalé est prévenu qu'il a été examiné.";
+    const config: Record<SalonReportAction, { title: string; effect: string; label: string; tone: "danger" | "warning" | "info"; done: string }> = {
+      delete_message: {
+        title: "Retirer ce message ?",
+        effect: `« Message supprimé » remplace le texte pour tout le salon${
+          report.message.has_file ? ", et la pièce jointe est effacée" : ""
+        }. ${author} reste dans le salon.`,
+        label: "Retirer le message",
+        tone: "warning",
+        done: "Message retiré.",
+      },
+      remove_from_chat: {
+        title: `Retirer ${author} du salon ?`,
+        effect: `Le message est retiré (« Message supprimé ») et ${author} sort de « ${chat.display_name} » : il n'en reçoit plus les messages. Un modérateur pourra l'y rajouter. Son compte reste actif.`,
+        label: "Retirer du salon",
+        tone: "danger",
+        done: `${author} a été retiré du salon.`,
+      },
+      dismiss: {
+        title: "Classer ce signalement ?",
+        effect: `Le message reste visible et ${author} reste dans le salon.`,
+        label: "Classer",
+        tone: "info",
+        done: "Signalement classé.",
+      },
+    };
+    const c = config[action];
+    ask({
+      title: c.title,
+      description: `${c.effect}${closes}`,
+      confirmLabel: c.label,
+      tone: c.tone,
+      onConfirm: async () => {
+        const res = await resolveChatReport(chat.id, report.id, action);
+        if (res.error) return void toast.error(res.error);
+        setChatReports((rows) => (rows ? rows.filter((r) => r.id !== report.id) : rows));
+        toast.success(c.done);
+        if (action !== "dismiss") {
+          /* Le message retiré se recharge dans le fil ouvert. */
+          setResyncTick((t) => t + 1);
+          if (action === "remove_from_chat") {
+            await reloadMembers(chat.id);
+            patchChat(chat.id, (row) => ({ members_count: Math.max(0, (row.members_count ?? 1) - 1) }));
+          }
+        }
+      },
+    });
+  };
+
+  // ─── Conditions, signalement, blocage ─────────────────────────────────
+  const onTermsAccepted = () => {
+    setTermsOpen(false);
+    setTermsAccepted(true);
+    /* Toutes les bulles en attente du fil ouvert partent, dans l'ordre. */
+    const waiting = messagesRef.current.filter((m) => m.local?.status === "awaiting_terms");
+    for (const message of waiting) {
+      const again: MessageRow = { ...message, sent_at: new Date().toISOString(), local: { ...message.local!, status: "sending" } };
+      setMessages((prev) => [...prev.filter((x) => x.id !== message.id), again]);
+      deliver(message.chat, again);
+    }
+    if (termsRetryCreateRef.current) {
+      termsRetryCreateRef.current = false;
+      /* L'état `termsAccepted` n'est pas encore à jour dans cette fermeture. */
+      handleCreateChat(true);
+    }
+    toast.success("Merci. Vous pouvez écrire dans la messagerie.");
+  };
+
+  /* « Plus tard » : rien n'est perdu. Les bulles restent « En attente de
+     votre accord » ; les toucher rouvre ce dialogue. */
+  const onTermsLater = () => {
+    setTermsOpen(false);
+    termsRetryCreateRef.current = false;
+  };
+
+  /** Bloque sans demander (l'appelant a posé la question). Rend l'erreur du serveur, ou `null`. */
+  const blockNow = async (user: { id: number; name: string }): Promise<string | null> => {
+    const res = await blockUser(user.id);
+    if (res.error) return res.error;
+    setBlockedIds((prev) => new Set(prev).add(user.id));
+    /* Dans un salon ou un canal, ses messages disparaissent tout de suite,
+       comme ils disparaîtront au prochain chargement. Un tête-à-tête garde
+       l'historique : c'est le compositeur qui se ferme. */
+    if (selectedChat && selectedChat.chat_type !== "direct") {
+      setMessages((prev) => prev.filter((m) => m.sender.id !== user.id || m.local));
+    }
+    return null;
+  };
+
+  const handleBlock = (user: { id: number; name: string }) => {
+    ask({
+      title: `Bloquer ${user.name} ?`,
+      description: `${BLOCK_EFFECT} Vous pourrez le débloquer depuis votre profil.`,
+      confirmLabel: "Bloquer",
+      tone: "warning",
+      onConfirm: async () => {
+        const err = await blockNow(user);
+        if (err) toast.error(err);
+        else toast.success(`${user.name} est bloqué.`);
+      },
+    });
+  };
+
+  const handleUnblock = async (user: { id: number; name: string }) => {
+    setInfoBusy(true);
+    const res = await unblockUser(user.id);
+    setInfoBusy(false);
+    if (res.error) return void toast.error(res.error);
+    setBlockedIds((prev) => {
+      const next = new Set(prev);
+      next.delete(user.id);
+      return next;
+    });
+    /* Ses messages reviennent dans le fil ouvert. */
+    setResyncTick((t) => t + 1);
+    toast.success(`${user.name} est débloqué.`);
   };
 
   // ─── Conversation : sourdine, départ, ajout, auteurs ──────────────────
@@ -1053,7 +1274,7 @@ export function ChatInterface({
     setTitleIds([]);
   };
 
-  const handleCreateChat = () => {
+  const handleCreateChat = (termsJustAccepted = false) => {
     setCreateError("");
     const name = newName.trim();
     if (!name) return setCreateError("Indiquez un nom pour le salon.");
@@ -1061,6 +1282,12 @@ export function ChatInterface({
       return setCreateError("Sélectionnez le Daara cible pour ce mode d'invitation.");
     const parTitre = (inviteMode as string) === "by_title";
     if (parTitre && titleIds.length === 0) return setCreateError("Choisissez au moins un titre.");
+    /* Créer un salon, c'est prendre la parole : l'accord d'abord. */
+    if (!termsAccepted && !termsJustAccepted) {
+      termsRetryCreateRef.current = true;
+      setTermsOpen(true);
+      return;
+    }
     startTransition(async () => {
       const res = await createChat({
         name,
@@ -1070,7 +1297,15 @@ export function ChatInterface({
         preset_daara_id: presetDaaraId ? Number(presetDaaraId) : undefined,
         manual_user_ids: inviteMode === "manual" && manualPicked.length ? manualPicked.map((u) => u.id) : undefined,
       });
-      if (res.error) return setCreateError(res.error);
+      if (res.error) {
+        if (res.code === TERMS_REQUIRED) {
+          termsRetryCreateRef.current = true;
+          setTermsAccepted(false);
+          setTermsOpen(true);
+          return;
+        }
+        return setCreateError(res.error);
+      }
       setNewOpen(false);
       resetCreateForm();
       const chatsRes = await getChats();
@@ -1139,6 +1374,10 @@ export function ChatInterface({
   const canDeleteAny =
     isAdmin || Boolean(isGroup && selectedChat?.can_moderate && !selectedChat.archived_at);
   const HeaderIcon = selectedChat && (isChannel || isGroup) ? chatIcon(selectedChat) : null;
+  /* Tête-à-tête avec un membre que j'ai bloqué : le compositeur se ferme. */
+  const blockedPeerId =
+    selectedChat?.chat_type === "direct" && selectedChat.peer_id && blockedIds.has(selectedChat.peer_id) ? selectedChat.peer_id : null;
+  const reportingAuthor = reporting?.sender ?? null;
 
   const headerIcon = !selectedChat ? null : HeaderIcon ? (
     <HeaderIcon size={isGroup ? 22 : 20} className="text-[#7954D4]" aria-hidden />
@@ -1279,12 +1518,24 @@ export function ChatInterface({
 
               <button
                 type="button"
-                className={`ax-btn ax-btn--ghost ax-btn--icon ${showInfo ? "text-[#4E2E9E]" : ""}`}
+                className={`ax-btn ax-btn--ghost ax-btn--icon relative ${showInfo ? "text-[#4E2E9E]" : ""}`}
                 aria-pressed={showInfo}
-                aria-label="Afficher les membres et les détails"
+                aria-label={
+                  chatReports?.length
+                    ? `Afficher les membres et les détails — ${chatReports.length} signalement${chatReports.length > 1 ? "s" : ""} à traiter`
+                    : "Afficher les membres et les détails"
+                }
                 onClick={() => setShowInfo((s) => !s)}
               >
                 <PanelRight size={18} aria-hidden />
+                {chatReports && chatReports.length > 0 && (
+                  <span
+                    className="ax-badge ax-badge--warning ax-badge--sm pointer-events-none absolute -right-1 -top-1 tabular-nums"
+                    aria-hidden
+                  >
+                    {chatReports.length}
+                  </span>
+                )}
               </button>
             </header>
 
@@ -1308,8 +1559,28 @@ export function ChatInterface({
               focusId={focusId}
               canPin={canPin}
               onPin={handlePin}
+              onReport={setReporting}
+              onBlock={handleBlock}
+              blockedIds={blockedIds}
+              onOpenTerms={() => setTermsOpen(true)}
             />
 
+            {blockedPeerId ? (
+              <div className="flex shrink-0 flex-wrap items-center justify-center gap-3 border-t bg-card px-4 py-4 text-sm text-muted-foreground">
+                <span className="inline-flex items-center gap-2">
+                  <Ban size={15} aria-hidden />
+                  Vous avez bloqué ce membre&nbsp;: ses messages sont masqués.
+                </span>
+                <button
+                  type="button"
+                  className="ax-btn ax-btn--outline ax-btn--sm"
+                  disabled={infoBusy}
+                  onClick={() => handleUnblock({ id: blockedPeerId, name: selectedChat.display_name })}
+                >
+                  <span className="ax-btn__label">Débloquer</span>
+                </button>
+              </div>
+            ) : (
             <Composer
               placeholder={isChannel ? `Publier dans ${selectedChat.display_name}…` : isGroup ? `Écrire dans #${selectedChat.display_name}` : `Écrire à ${selectedChat.display_name}`}
               disabled={loadingThread}
@@ -1323,6 +1594,7 @@ export function ChatInterface({
               onTyping={pushTyping}
               readOnlyNote={readOnlyNote}
             />
+            )}
           </>
         )}
       </main>
@@ -1348,6 +1620,11 @@ export function ChatInterface({
             onSetModerator={handleSetModerator}
             onSetAuthor={handleSetAuthor}
             onOpenSettings={() => setChannelDialog("edit")}
+            blockedIds={blockedIds}
+            onBlock={handleBlock}
+            onUnblock={handleUnblock}
+            reports={chatReports}
+            onResolveReport={handleResolveChatReport}
           />
         </div>
       )}
@@ -1443,12 +1720,22 @@ export function ChatInterface({
             <button type="button" className="ax-btn ax-btn--ghost" onClick={() => setNewOpen(false)}>
               <span className="ax-btn__label">Annuler</span>
             </button>
-            <button type="button" className="ax-btn ax-btn--primary" disabled={isPending} onClick={handleCreateChat}>
+            <button type="button" className="ax-btn ax-btn--primary" disabled={isPending} onClick={() => handleCreateChat()}>
               <span className="ax-btn__label">Créer le salon</span>
             </button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {reporting && reportingAuthor && (
+        <ReportMessageDialog
+          key={reporting.id}
+          message={reporting}
+          canBlockAuthor={isBlockable(reportingAuthor, currentUserId) && !blockedIds.has(reportingAuthor.id)}
+          onClose={() => setReporting(null)}
+          onBlockAuthor={blockNow}
+        />
+      )}
+      <TermsDialog open={termsOpen} onLater={onTermsLater} onAccepted={onTermsAccepted} />
       {dialog}
     </div>
   );

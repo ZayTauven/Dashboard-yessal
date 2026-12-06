@@ -22,10 +22,12 @@ import {
   ArrowDown,
   Ban,
   CheckCheck,
+  Clock,
   Copy,
   Download,
   Eye,
   FileText,
+  Flag,
   Loader2,
   Pencil,
   Pin,
@@ -42,6 +44,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { AudioPlayer, JefCardView } from "./ChannelCards";
 import { buildThread, extractYoutube, formatDuration, formatFileSize, formatTime, initials, linkLabel, roleLabel, tokenize, type ThreadEntry } from "./format";
 import { YoutubeCard } from "./YoutubeCard";
+import { isBlockable, isReportable } from "@/lib/moderation";
 import type { ChatRow, MessageRow } from "./types";
 
 const QUICK_REACTIONS = ["👍", "❤️", "🙏", "🤲", "😂", "😮"];
@@ -76,6 +79,14 @@ type Props = {
   canPin?: boolean;
   /** Épingle ce message en tête du fil ; `null` le désépingle. */
   onPin?: (m: MessageRow | null) => void;
+  /** Signaler le message d'un autre membre à l'administration. */
+  onReport?: (m: MessageRow) => void;
+  /** Bloquer l'auteur d'un message (jamais un administrateur). */
+  onBlock?: (user: { id: number; name: string }) => void;
+  /** Les membres que j'ai bloqués : on ne propose pas de les bloquer deux fois. */
+  blockedIds?: Set<number>;
+  /** Rouvre les conditions d'utilisation (bulle en attente d'accord). */
+  onOpenTerms?: () => void;
 };
 
 export function MessageThread({
@@ -98,6 +109,10 @@ export function MessageThread({
   focusId,
   canPin = false,
   onPin,
+  onReport,
+  onBlock,
+  blockedIds,
+  onOpenTerms,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
@@ -276,6 +291,7 @@ export function MessageThread({
                   onOpenImage={setLightbox}
                   onPin={canPin ? onPin : undefined}
                   pinned={pinned?.id === entry.message.id}
+                  onReport={onReport}
                 />
               ) : (
                 <ThreadItem
@@ -302,6 +318,10 @@ export function MessageThread({
                   onOpenImage={setLightbox}
                   onPin={canPin ? onPin : undefined}
                   pinned={entry.kind === "message" && pinned?.id === entry.message.id}
+                  onReport={onReport}
+                  onBlock={onBlock}
+                  blockedIds={blockedIds}
+                  onOpenTerms={onOpenTerms}
                 />
               ),
             )}
@@ -445,6 +465,7 @@ function ChannelPost({
   onOpenImage,
   onPin,
   pinned,
+  onReport,
 }: {
   message: MessageRow;
   chat: ChatRow;
@@ -456,8 +477,10 @@ function ChannelPost({
   onOpenImage: (m: MessageRow) => void;
   onPin?: (m: MessageRow | null) => void;
   pinned: boolean;
+  onReport?: (m: MessageRow) => void;
 }) {
   const canDelete = !m.is_deleted && !m.local && (m.sender.id === currentUserId || canDeleteAny);
+  const canReport = Boolean(onReport) && isReportable(m, currentUserId);
 
   if (m.message_type === "card" && m.payload?.kind === "jef") {
     return (
@@ -519,6 +542,17 @@ function ChannelPost({
               title={pinned ? "Désépingler" : "Épingler"}
             >
               {pinned ? <PinOff size={15} aria-hidden /> : <Pin size={15} aria-hidden />}
+            </button>
+          )}
+          {canReport && (
+            <button
+              type="button"
+              onClick={() => onReport?.(m)}
+              className="rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus:opacity-100 group-hover:opacity-100"
+              aria-label="Signaler la publication"
+              title="Signaler"
+            >
+              <Flag size={15} aria-hidden />
             </button>
           )}
           {canDelete && (
@@ -671,6 +705,10 @@ function ThreadItem({
   onOpenImage,
   onPin,
   pinned = false,
+  onReport,
+  onBlock,
+  blockedIds,
+  onOpenTerms,
 }: {
   entry: ThreadEntry;
   isChannel: boolean;
@@ -692,6 +730,10 @@ function ThreadItem({
   onOpenImage: (m: MessageRow) => void;
   onPin?: (m: MessageRow | null) => void;
   pinned?: boolean;
+  onReport?: (m: MessageRow) => void;
+  onBlock?: (user: { id: number; name: string }) => void;
+  blockedIds?: Set<number>;
+  onOpenTerms?: () => void;
 }) {
   if (entry.kind === "day") {
     return (
@@ -722,6 +764,11 @@ function ThreadItem({
   const mine = m.sender.id === currentUserId;
   const canDelete = !m.local && !m.is_deleted && (mine || canDeleteAny);
   const canEdit = mine && !m.local && !m.is_deleted && m.message_type === "text";
+  const canReport = Boolean(onReport) && isReportable(m, currentUserId);
+  /* Mêmes exclusions que « Signaler », plus : ni un administrateur, ni un membre déjà bloqué. */
+  const canBlock =
+    Boolean(onBlock) && isReportable(m, currentUserId) && isBlockable(m.sender, currentUserId) && !blockedIds?.has(m.sender.id);
+  const senderFirstName = m.sender.name.trim().split(/\s+/)[0] || m.sender.name;
   const isImage = m.file_kind === "image" || (m.message_type === "file" && m.file_is_image);
   const imageSrc = m.local?.previewUrl || m.file_url;
   const staff = m.sender.role === "admin" || m.sender.role === "chef_daara";
@@ -822,6 +869,25 @@ function ThreadItem({
           </>
         )}
 
+        {m.local?.status === "undelivered" && (
+          <p className="mt-1 inline-flex items-center gap-1 text-[12px] font-semibold text-muted-foreground">
+            <AlertCircle size={12} aria-hidden /> Non remis
+          </p>
+        )}
+
+        {m.local?.status === "awaiting_terms" && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenTerms?.();
+            }}
+            className="mt-1 inline-flex items-center gap-1 text-[12px] font-semibold text-[#4E2E9E] hover:underline"
+          >
+            <Clock size={12} aria-hidden /> En attente de votre accord — Accepter les conditions
+          </button>
+        )}
+
         {m.local?.status === "failed" && (
           <button
             type="button"
@@ -879,6 +945,16 @@ function ThreadItem({
           {onPin && (
             <ActionBtn label={pinned ? "Désépingler" : "Épingler"} onClick={() => onPin(pinned ? null : m)}>
               {pinned ? <PinOff size={15} /> : <Pin size={15} />}
+            </ActionBtn>
+          )}
+          {canReport && (
+            <ActionBtn label="Signaler" onClick={() => onReport?.(m)}>
+              <Flag size={15} />
+            </ActionBtn>
+          )}
+          {canBlock && (
+            <ActionBtn label={`Bloquer ${senderFirstName}`} onClick={() => onBlock?.({ id: m.sender.id, name: m.sender.name })}>
+              <Ban size={15} />
             </ActionBtn>
           )}
           {canDelete && (

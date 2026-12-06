@@ -1,7 +1,12 @@
 "use server";
 
 import { cookies } from "next/headers";
-import { messageForErrors } from "@/lib/api-result";
+import { redirect } from "next/navigation";
+import {
+  messageForErrors,
+  messageForStatus,
+  type ApiResult,
+} from "@/lib/api-result";
 import { clientIpHeaders } from "@/lib/client-ip";
 
 const BACKEND_URL =
@@ -109,13 +114,20 @@ export async function registerAction(formData: FormData) {
     };
   }
 
+  /* Case « J'accepte les conditions d'utilisation » : une case cochée arrive
+     en `"on"`, une case vide n'arrive pas. Le serveur attend un booléen. */
+  if (formData.get("accept_terms") !== "on") {
+    return { error: "Acceptez les conditions d'utilisation pour envoyer votre demande." };
+  }
+
   data.email = email;
   data.phone = phone;
+  const payload: Record<string, unknown> = { ...data, accept_terms: true };
   try {
     const res = await fetch(`${BACKEND_URL}/api/auth/register/`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(await clientIpHeaders()) },
-      body: JSON.stringify(data),
+      body: JSON.stringify(payload),
     });
     const result = await res.json();
     if (!res.ok) {
@@ -266,4 +278,150 @@ export async function changePasswordAction(
     console.error(err);
     return { error: "Erreur réseau." };
   }
+}
+
+/*
+ * ═══════════════════════════════════════════════════════════════════════════
+ * Suppression du compte par l'intéressé
+ * ═══════════════════════════════════════════════════════════════════════════
+ * Exigée par l'App Store et Google Play. Côté serveur, c'est une
+ * ANONYMISATION : nom, téléphone, e-mail, photo, profil, pièces d'identité et
+ * proches enregistrés sont effacés ; les Jëfs restent au registre du Kourel,
+ * attribués à « Membre supprimé ». Irréversible.
+ *
+ * Le front ne décide de rien : `can_delete` et `blocking_reason` viennent du
+ * backend, qui seul sait si une remise d'espèces en cours, par exemple,
+ * interdit de partir maintenant.
+ */
+
+/** Ce que la suppression emporterait, tel que le backend le calcule. */
+export interface DeletionPreview {
+  can_delete: boolean;
+  blocking_reason: string | null;
+  jefs_count: number;
+  /** Entier, en francs CFA. */
+  jefs_total: number;
+  roles_lost: string[];
+  tutelles_count: number;
+  /** Demandes de collecte en espèces encore ouvertes : annulées par la suppression. */
+  cash_requests_count: number;
+  /** Bordereaux de remise signés (apportés ou comptés) : le nom y reste. */
+  deposits_signed_count: number;
+}
+
+/*
+ * Lecture prudente : le point d'entrée est neuf, et un champ absent ne doit
+ * pas faire afficher « undefined Jëfs ». Un `can_delete` manquant vaut NON —
+ * mieux vaut un formulaire caché à tort qu'une suppression autorisée à tort.
+ */
+function toDeletionPreview(body: unknown): DeletionPreview | null {
+  if (!body || typeof body !== "object") return null;
+  const b = body as Record<string, unknown>;
+  const int = (v: unknown) =>
+    typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : 0;
+
+  return {
+    can_delete: b.can_delete === true,
+    blocking_reason:
+      typeof b.blocking_reason === "string" && b.blocking_reason.trim()
+        ? b.blocking_reason
+        : null,
+    jefs_count: int(b.jefs_count),
+    jefs_total: int(b.jefs_total),
+    roles_lost: Array.isArray(b.roles_lost)
+      ? b.roles_lost.filter((r): r is string => typeof r === "string")
+      : [],
+    tutelles_count: int(b.tutelles_count),
+    cash_requests_count: int(b.cash_requests_count),
+    deposits_signed_count: int(b.deposits_signed_count),
+  };
+}
+
+export async function getDeletionPreview(): Promise<ApiResult<DeletionPreview>> {
+  const token = (await cookies()).get(ACCESS_COOKIE)?.value;
+  if (!token) {
+    return { error: messageForStatus(401, ""), status: 401, unauthorized: true };
+  }
+
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/profile/delete/`, {
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await res.json().catch(() => null);
+
+    if (!res.ok) {
+      return {
+        error: messageForErrors(
+          body,
+          messageForStatus(res.status, "Impossible de préparer la suppression."),
+        ),
+        status: res.status,
+        unauthorized: res.status === 401,
+      };
+    }
+
+    const data = toDeletionPreview(body);
+    if (!data) {
+      return { error: "Réponse du serveur illisible.", status: res.status };
+    }
+    return { data, status: res.status };
+  } catch (err) {
+    console.error("getDeletionPreview:", err);
+    return { error: messageForStatus(0, ""), status: 0 };
+  }
+}
+
+/**
+ * Supprime le compte connecté. Ne revient qu'en cas d'échec : après un succès,
+ * la session est effacée et la navigation part vers `/suppression-compte`.
+ *
+ * Le message d'erreur du serveur est rendu TEL QUEL (« Mot de passe
+ * incorrect. », ou la raison d'un refus 409) — il est dans `error`, que
+ * `messageForErrors` sait lire.
+ */
+export async function deleteMyAccount(
+  password: string,
+): Promise<{ error: string }> {
+  if (!password) return { error: "Mot de passe requis." };
+
+  const cookiesList = await cookies();
+  const token = cookiesList.get(ACCESS_COOKIE)?.value;
+  if (!token) return { error: messageForStatus(401, "") };
+
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/profile/delete/`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        ...(await clientIpHeaders()),
+      },
+      body: JSON.stringify({ password }),
+    });
+
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      return {
+        error: messageForErrors(
+          body,
+          messageForStatus(res.status, "La suppression n'a pas pu aboutir."),
+        ),
+      };
+    }
+  } catch (err) {
+    console.error("deleteMyAccount:", err);
+    return { error: messageForStatus(0, "") };
+  }
+
+  /*
+   * Le backend a révoqué tous les jetons : on retire les cookies comme le fait
+   * la déconnexion. Sans cela, l'intergiciel tenterait de rafraîchir une
+   * session morte à la prochaine visite du tableau de bord.
+   *
+   * `redirect` hors du `try` : il lève une exception que le `catch` avalerait.
+   */
+  cookiesList.delete(ACCESS_COOKIE);
+  cookiesList.delete(REFRESH_COOKIE);
+  redirect("/suppression-compte?fait=1");
 }
